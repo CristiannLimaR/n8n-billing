@@ -1,0 +1,284 @@
+{
+  "name": "facturas con link",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "includeSpamTrash": false,
+          "includeDrafts": false,
+          "sender": "from:@godaddy.com OR from:@amazon.com OR from:@microsoft.com OR from:@google.com OR from:@gmail.com"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        16,
+        -288
+      ],
+      "id": "d4fd7cc9-f52a-4f5f-b9f9-246daead6e2e",
+      "name": "Gmail Trigger",
+      "alwaysOutputData": false,
+      "notesInFlow": false,
+      "retryOnFail": false,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "BQlvnbPvgKk7dtuA",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "bucketName": "platform-billing-tpp",
+        "fileName": "={{ $json.filePath ? \"Cristian/\" + $json.filePath : \"Cristian/\" +$('Extraer Url').item.json.filePath }}",
+        "binaryPropertyName": "file",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.awsS3",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        -288
+      ],
+      "id": "dab3f016-88e0-4636-adde-50748ace859c",
+      "name": "Upload a file",
+      "credentials": {
+        "aws": {
+          "id": "8QOX3M6YwozQZfQM",
+          "name": "AWS account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "bucket",
+        "operation": "search",
+        "bucketName": "platform-billing-tpp",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.awsS3",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -288
+      ],
+      "id": "3f69bea4-84de-4ba5-9fcc-b311e9e1f9df",
+      "name": "Search a bucket",
+      "credentials": {
+        "aws": {
+          "id": "8QOX3M6YwozQZfQM",
+          "name": "AWS account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.html || $json.textAsHtml || \"\";\nconst subject = $input.first().json.subject.toLowerCase() || \"\";\nconst from = $input.first().json.from.text.toLowerCase() || \"\";\n\nconst matches = body.match(/<a [^>]*href=\"([^\"]*)\"[^>]*>(.*?)<\\/a>/gi) || [];\n\nconst links = matches.map(tag => {\n    const urlMatch = tag.match(/href=\"([^\"]*)\"/i);\n    const textMatch = tag.match(/>(.*?)<\\/a>/i);\n    return {\n        url: urlMatch ? urlMatch[1] : \"\",\n        text: textMatch ? textMatch[1] : \"\"\n    };\n});\n\nconst filtered = links.filter(link => \n    link.text.toLowerCase().includes(\"factura\") ||\n    link.text.toLowerCase().includes(\"descargar\")\n);\n\nif (filtered.length === 0) return [];\n\nconst servicios = [\n    { name: \"aws\", keywords: [\"aws\", \"amazon\"] },\n    { name: \"azure\", keywords: [\"azure\", \"microsoft\"] },\n    { name: \"gcp\", keywords: [\"google cloud\", \"gcp\"] },\n];\n\nlet servicio = null;\nfor (const s of servicios) {\n    if (s.keywords.some(k => subject.includes(k) || from.includes(k))) {\n        servicio = s.name;\n        break;\n    }\n}\nif (!servicio) return [];\n\nconst now = new Date();\nconst year = now.getFullYear();\nconst month = String(now.getMonth() + 1).padStart(2, \"0\");\nconst day = String(now.getDate()).padStart(2, \"0\");\n\nconst meses = [\n  \"enero\",\"febrero\",\"marzo\",\"abril\",\"mayo\",\"junio\",\n  \"julio\",\"agosto\",\"septiembre\",\"octubre\",\"noviembre\",\"diciembre\"\n];\nconst monthName = meses[now.getMonth()];\n\nconst folder = `${year}/${servicio}/${monthName}/`;\n\nconst fileNameBase = `${servicio}-${year}-${month}-${day}.txt`;\n\nreturn filtered.map((link, index) => ({\n    json: {\n        url: link.url,\n        text: link.text,\n        folder,\n        fileName: fileNameBase,\n        filePath: folder + fileNameBase\n    }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        -192
+      ],
+      "id": "f046c186-8e59-4c8d-8eaa-873161405fb9",
+      "name": "Extraer Url",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const json = {...item.json};\n\n\n  json.file = item.binary ? true : false;\n\n  \n  return {\n    json,\n    binary: item.binary,\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        -288
+      ],
+      "id": "2ceda4ab-751a-43fd-8cf9-410bea22d00b",
+      "name": "Code1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6357421c-dc1b-4fbc-98a6-32d5ed6ae408",
+              "leftValue": "={{ $json.file }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        -288
+      ],
+      "id": "52551b3a-270b-44e9-bdac-a40a56a64185",
+      "name": "Verificar si tiene archivo adjunto",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const subject = $input.first().json.subject.toLowerCase() || \"\";\nconst from = $input.first().json.from.text.toLowerCase() || \"\";\nconst attachment = $input.first().binary['attachment_0'];\n\nif (!attachment) {\n    return []; \n}\n\nlet servicio = null;\nif (subject.includes(\"aws\") || from.includes(\"amazon\")) {\n  servicio = \"aws\";\n} else if (subject.includes(\"azure\") || from.includes(\"microsoft\")) {\n  servicio = \"azure\";\n} else if (subject.includes(\"google cloud\") || from.includes(\"gcp\")) {\n  servicio = \"gcp\";\n}\n\nif (!servicio) {\n  return [];\n}\n\nconst now = new Date();\nconst year = now.getFullYear();\n\n\nconst meses = [\n  \"enero\", \"febrero\", \"marzo\", \"abril\", \"mayo\", \"junio\",\n  \"julio\", \"agosto\", \"septiembre\", \"octubre\", \"noviembre\", \"diciembre\"\n];\nconst monthName = meses[now.getMonth()];\n\nconst folder = `${year}/${servicio}/${monthName}/`;\n\nconst originalFileName = attachment.fileName;\nconsole.log(attachment.fileName);\n\nreturn {\n  json: {\n    filePath: folder + originalFileName\n  },\n  binary: {\n    file: attachment\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -400
+      ],
+      "id": "705956b1-3a0a-41c7-8a2e-3ff94fcb1ec3",
+      "name": "Definir servicio y path"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "url",
+        "binaryPropertyName": "file",
+        "options": {
+          "encoding": "binary",
+          "fileName": "={{ $json.folder + $json.fileName }}"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        944,
+        -192
+      ],
+      "id": "9cae8caa-44c9-4c95-82bc-050a92640aae",
+      "name": "Url to TXT",
+      "alwaysOutputData": false,
+      "executeOnce": false,
+      "retryOnFail": false
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload a file": {
+      "main": [
+        [
+          {
+            "node": "Search a bucket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Url": {
+      "main": [
+        [
+          {
+            "node": "Url to TXT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "Verificar si tiene archivo adjunto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar si tiene archivo adjunto": {
+      "main": [
+        [
+          {
+            "node": "Definir servicio y path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraer Url",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Definir servicio y path": {
+      "main": [
+        [
+          {
+            "node": "Upload a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Url to TXT": {
+      "main": [
+        [
+          {
+            "node": "Upload a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "5c46a2b3-cb52-45e5-aa7c-0ee3090a6ba4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4258bbf8666502bcf06f0a66c2fe82755ac4f85954b23e7b60197e53b7543af3"
+  },
+  "id": "MylV3FEMCGoREvDd",
+  "tags": []
+}
